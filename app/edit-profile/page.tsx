@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import Image from 'next/image';
 import BottomNav from '@/components/BottomNav';
 import SkillsSelector from '@/components/SkillsSelector';
 import { updateProfile, fetchProfile } from '@/lib/profile';
@@ -185,6 +186,7 @@ export default function EditProfilePage() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
             </svg>
           </button>
+          <Image src="/Skillswap.png" alt="SkillSwap" width={28} height={28} className="rounded-xl object-contain" />
           <h1 className="font-bold text-[#1a1a2e] text-lg flex-1">Edit Profile</h1>
         </header>
 

@@ -11,6 +11,10 @@ const poppins = Poppins({
 export const metadata: Metadata = {
   title: "SkillSwap - Learn, Teach, and Exchange Skills",
   description: "Connect with others to learn, teach, and exchange skills in your community",
+  icons: {
+    icon: '/icon.png',
+    apple: '/icon.png',
+  },
 };
 
 export const viewport = {

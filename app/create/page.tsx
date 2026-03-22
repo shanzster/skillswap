@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Image from 'next/image';
 import { supabase } from '@/lib/supabase';
 import BottomNav from '@/components/BottomNav';
 
@@ -153,6 +154,7 @@ function CreatePostForm() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
             </svg>
           </button>
+          <Image src="/Skillswap.png" alt="SkillSwap" width={28} height={28} className="rounded-xl object-contain" />
           <div>
             <h1 className="font-bold text-[#1a1a2e] text-lg leading-tight">{isEdit ? 'Edit Post' : 'Create Post'}</h1>
             <p className="text-xs text-[#94a3b8]">{isEdit ? 'Update your post details' : 'Share what you can teach & want to learn'}</p>

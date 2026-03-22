@@ -49,6 +49,7 @@ export default function AboutPage() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
             </svg>
           </button>
+          <Image src="/Skillswap.png" alt="SkillSwap" width={28} height={28} className="rounded-xl object-contain" />
           <p className="font-bold text-[#1a1a2e] text-base">About SkillSwap</p>
         </header>
 

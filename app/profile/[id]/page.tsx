@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter, useParams } from 'next/navigation';
+import Image from 'next/image';
 import { supabase } from '@/lib/supabase';
 import BottomNav from '@/components/BottomNav';
 import PostCard, { Post } from '@/components/PostCard';
@@ -167,6 +168,7 @@ export default function UserProfilePage() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
             </svg>
           </button>
+          <Image src="/Skillswap.png" alt="SkillSwap" width={28} height={28} className="rounded-xl object-contain" />
           <p className="font-bold text-[#1a1a2e] text-base flex-1 truncate">{fullName}</p>
           {isOwnProfile && (
             <button onClick={() => router.push('/edit-profile')} className="w-9 h-9 rounded-2xl flex items-center justify-center" style={neuRaised}>

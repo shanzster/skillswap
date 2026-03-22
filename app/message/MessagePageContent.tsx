@@ -771,7 +771,10 @@ export default function MessagePageContent() {
     <div className="min-h-screen pb-24" style={{ background: '#f0f4f8' }}>
       <div className="max-w-lg mx-auto">
         <header className="sticky top-0 z-10 px-5 py-4" style={{ background: '#f0f4f8', boxShadow: '0 4px 12px #c8d0dc' }}>
-          <h1 className="font-bold text-[#1a1a2e] text-xl">Messages</h1>
+          <div className="flex items-center gap-2.5">
+            <img src="/Skillswap.png" alt="SkillSwap" width={28} height={28} className="rounded-xl object-contain" />
+            <h1 className="font-bold text-[#1a1a2e] text-xl">Messages</h1>
+          </div>
           <p className="text-xs text-[#94a3b8] mt-0.5">Your swap conversations</p>
         </header>
 
