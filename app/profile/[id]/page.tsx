@@ -1,348 +1,288 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter, useParams } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { supabase } from '@/lib/supabase';
 import BottomNav from '@/components/BottomNav';
 import PostCard, { Post } from '@/components/PostCard';
 
+const neuRaised = { background: '#f0f4f8', boxShadow: '4px 4px 10px #c8d0dc, -4px -4px 10px #ffffff' };
+const neuPressed = { background: '#f0f4f8', boxShadow: 'inset 3px 3px 6px #c8d0dc, inset -3px -3px 6px #ffffff' };
+
+function normalizePortfolio(raw: unknown[]): { url: string; label: string }[] {
+  return (raw ?? []).map(item => {
+    if (typeof item === 'string') {
+      try {
+        const parsed = JSON.parse(item);
+        if (parsed && typeof parsed === 'object' && parsed.url) return parsed as { url: string; label: string };
+      } catch {}
+      return { url: item, label: '' };
+    }
+    return item as { url: string; label: string };
+  });
+}
+
 function timeAgo(iso: string) {
-  const d = new Date(iso);
-  const diff = Date.now() - d.getTime();
-  const sec = Math.floor(diff / 1000);
-  if (sec < 60) return `${sec}s ago`;
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ago`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  const day = Math.floor(hr / 24);
-  return `${day}d ago`;
+  const diff = Date.now() - new Date(iso).getTime();
+  const s = Math.floor(diff / 1000);
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
 }
 
-function SkillTag({ label }: { label: string }) {
+function Lightbox({ images, index, onClose }: { images: string[]; index: number; onClose: () => void }) {
+  const [current, setCurrent] = useState(index);
   return (
-    <span className="inline-block bg-[#1a2c36] border border-[#3a4f5a] text-[#5fa4c3] text-xs font-medium px-3 py-1 rounded-full">
-      {label}
-    </span>
-  );
-}
-
-function VerifiedBadge() {
-  return (
-    <span
-      title="Verified"
-      className="inline-flex items-center gap-1 bg-[#5fa4c3] text-white text-xs font-semibold px-2 py-0.5 rounded-full"
-    >
-      <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
-        <path
-          fillRule="evenodd"
-          d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-          clipRule="evenodd"
-        />
-      </svg>
-      Verified
-    </span>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80" onClick={onClose}>
+      <button className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/20 flex items-center justify-center" onClick={onClose}>
+        <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+      {current > 0 && (
+        <button className="absolute left-4 w-10 h-10 rounded-full bg-white/20 flex items-center justify-center"
+          onClick={e => { e.stopPropagation(); setCurrent(c => c - 1); }}>
+          <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+        </button>
+      )}
+      <img src={images[current]} alt="" className="max-w-[90vw] max-h-[80vh] object-contain rounded-2xl" onClick={e => e.stopPropagation()} />
+      {current < images.length - 1 && (
+        <button className="absolute right-4 w-10 h-10 rounded-full bg-white/20 flex items-center justify-center"
+          onClick={e => { e.stopPropagation(); setCurrent(c => c + 1); }}>
+          <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
+      )}
+      <p className="absolute bottom-6 text-white/60 text-sm">{current + 1} / {images.length}</p>
+    </div>
   );
 }
 
 type ProfileData = {
-  id: string;
-  first_name: string | null;
-  last_name: string | null;
-  username: string | null;
-  bio: string | null;
-  avatar_url: string | null;
-  role: string | null;
-  is_verified: boolean;
-  skills_to_teach: string[] | null;
-};
-
-type PostRow = {
-  id: string;
-  user_id: string;
-  title: string;
-  description: string;
-  created_at: string;
+  id: string; first_name: string | null; last_name: string | null;
+  username: string | null; bio: string | null; avatar_url: string | null;
+  role: string | null; is_verified: boolean;
+  skills_to_teach: string[] | null; portfolio_images: { url: string; label: string }[] | null;
 };
 
 export default function UserProfilePage() {
   const router = useRouter();
   const params = useParams();
-  const userId = params.id as string;
+  const profileId = params.id as string;
 
-  const supabase = useMemo(() => {
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    if (!url || !key) throw new Error('Missing Supabase env vars');
-    return createClient(url, key);
-  }, []);
-
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [me, setMe] = useState<string | null>(null);
   const [profile, setProfile] = useState<ProfileData | null>(null);
-  const [userPosts, setUserPosts] = useState<Post[]>([]);
+  const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [flippedId, setFlippedId] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<{ index: number } | null>(null);
+  const [activeTab, setActiveTab] = useState<'portfolio' | 'posts'>('portfolio');
 
-  // Get current user
   useEffect(() => {
-    (async () => {
-      const { data } = await supabase.auth.getUser();
-      setCurrentUserId(data.user?.id ?? null);
-    })();
-  }, [supabase]);
+    supabase.auth.getUser().then(({ data }) => setMe(data.user?.id ?? null));
+  }, []);
 
-  // Load profile and posts
   useEffect(() => {
-    if (!userId) return;
-
+    if (!profileId) return;
     (async () => {
       setLoading(true);
-      setError(null);
-
-      // Fetch profile
-      const { data: profileData, error: profileError } = await supabase
+      const { data: prof, error: profErr } = await supabase
         .from('profiles')
-        .select('id, first_name, last_name, username, bio, avatar_url, role, is_verified, skills_to_teach')
-        .eq('id', userId)
-        .single();
+        .select('id,first_name,last_name,username,bio,avatar_url,role,is_verified,skills_to_teach,portfolio_images')
+        .eq('id', profileId).single();
 
-      if (profileError) {
-        setError('Profile not found');
-        setLoading(false);
-        return;
-      }
+      if (profErr || !prof) { setError('Profile not found'); setLoading(false); return; }
+      setProfile(prof);
 
-      setProfile(profileData);
-
-      // Fetch user's posts
-      const { data: postData, error: postErr } = await supabase
+      const { data: postData } = await supabase
         .from('skill_swap_posts')
-        .select('id,user_id,title,description,created_at')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false })
-        .limit(20);
+        .select('id,user_id,title,description,skill_to_teach,skill_to_learn,created_at,images')
+        .eq('user_id', profileId).order('created_at', { ascending: false }).limit(20);
 
-      if (postErr) {
-        setError(postErr.message);
-        setLoading(false);
-        return;
-      }
+      if (postData?.length) {
+        const ids = postData.map(p => p.id);
+        const { data: likesRows } = await supabase.from('post_likes').select('post_id').in('post_id', ids);
+        const likeMap = new Map<string, number>();
+        for (const r of likesRows ?? []) likeMap.set((r as any).post_id, (likeMap.get((r as any).post_id) ?? 0) + 1);
 
-      const postsRows = (postData ?? []) as PostRow[];
-      if (postsRows.length === 0) {
-        setUserPosts([]);
-        setLoading(false);
-        return;
-      }
+        const first = prof.first_name ?? '';
+        const last = prof.last_name ?? '';
+        const username = prof.username ?? 'unknown';
+        const displayName = `${first} ${last}`.trim() || username;
+        const avatar = displayName.split(/\s+/).slice(0, 2).map((w: string) => w[0]?.toUpperCase() ?? '').join('') || 'U';
 
-      const postIds = postsRows.map((p) => p.id);
-
-      // Get likes, comments, ratings
-      const { data: likesRows } = await supabase.from('post_likes').select('post_id').in('post_id', postIds);
-      const likeCountMap = new Map<string, number>();
-      for (const row of likesRows ?? []) {
-        const pid = (row as any).post_id as string;
-        likeCountMap.set(pid, (likeCountMap.get(pid) ?? 0) + 1);
-      }
-
-      const { data: commentRows } = await supabase.from('post_comments').select('post_id').in('post_id', postIds);
-      const commentCountMap = new Map<string, number>();
-      for (const row of commentRows ?? []) {
-        const pid = (row as any).post_id as string;
-        commentCountMap.set(pid, (commentCountMap.get(pid) ?? 0) + 1);
-      }
-
-      const { data: ratingRows } = await supabase
-        .from('post_ratings')
-        .select('post_id, rating')
-        .in('post_id', postIds);
-
-      const ratingAgg = new Map<string, { sum: number; count: number }>();
-      for (const row of ratingRows ?? []) {
-        const pid = (row as any).post_id as string;
-        const val = Number((row as any).rating ?? 0);
-        const prev = ratingAgg.get(pid) ?? { sum: 0, count: 0 };
-        ratingAgg.set(pid, { sum: prev.sum + val, count: prev.count + 1 });
-      }
-
-      const first = profileData.first_name ?? '';
-      const last = profileData.last_name ?? '';
-      const username = profileData.username ?? 'unknown';
-      const displayName = `${first} ${last}`.trim() || username || 'Unknown';
-
-      const avatarInitials =
-        displayName
-          .trim()
-          .split(/\s+/)
-          .slice(0, 2)
-          .map((w: string) => w.charAt(0).toUpperCase())
-          .join('') || 'U';
-
-      const mapped: Post[] = postsRows.map((r) => {
-        const agg = ratingAgg.get(r.id);
-        const ratings_count = agg?.count ?? 0;
-        const rating = ratings_count > 0 ? agg!.sum / ratings_count : 0;
-
-        return {
-          id: r.id,
-          user_id: r.user_id,
-          author: {
-            first_name: first || (!last ? 'Unknown' : ''),
-            last_name: last,
-            username,
-            avatar: avatarInitials,
-            avatar_url: profileData.avatar_url,
-          },
-          rating,
-          ratings_count,
-          title: r.title,
-          description: r.description,
+        setPosts(postData.map(r => ({
+          id: r.id, user_id: r.user_id, created_at: r.created_at,
+          author: { first_name: first, last_name: last, username, avatar, avatar_url: prof.avatar_url },
+          rating: 0, ratings_count: 0,
+          title: r.title, description: r.description,
+          skill_to_teach: r.skill_to_teach, skill_to_learn: r.skill_to_learn,
           timestamp: timeAgo(r.created_at),
-          likes: likeCountMap.get(r.id) ?? 0,
-          comments: commentCountMap.get(r.id) ?? 0,
-        };
-      });
-
-      setUserPosts(mapped);
+          likes: likeMap.get(r.id) ?? 0, comments: 0,
+          images: r.images ?? [],
+        })));
+      }
       setLoading(false);
     })();
-  }, [userId, supabase]);
+  }, [profileId]);
 
-  const handleMessage = () => {
-    router.push(`/message?user=${userId}`);
-  };
+  if (loading) return (
+    <div className="min-h-screen flex items-center justify-center" style={{ background: '#f0f4f8' }}>
+      <span className="w-8 h-8 rounded-full border-4 border-[#2563eb] border-t-transparent animate-spin" />
+    </div>
+  );
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#1a2c36] flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-[#5fa4c3] border-t-transparent rounded-full animate-spin" />
+  if (error || !profile) return (
+    <div className="min-h-screen pb-24" style={{ background: '#f0f4f8' }}>
+      <div className="max-w-lg mx-auto px-5 pt-20 text-center">
+        <p className="text-red-500">{error ?? 'Profile not found'}</p>
+        <button onClick={() => router.back()} className="mt-4 px-5 py-2 rounded-full text-sm font-semibold text-white" style={{ background: '#2563eb' }}>Go back</button>
       </div>
-    );
-  }
+      <BottomNav />
+    </div>
+  );
 
-  if (error || !profile) {
-    return (
-      <div className="min-h-screen bg-[#1a2c36] pb-24">
-        <div className="max-w-2xl mx-auto">
-          <header className="bg-[#2d3f47] border-b border-[#3a4f5a] p-4 sticky top-0 z-10 flex items-center gap-4">
-            <button onClick={() => router.back()} className="text-gray-400 hover:text-gray-300">
-              <svg className="w-6 h-6" fill="currentColor" viewBox="0 0 24 24">
-                <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z" />
-              </svg>
-            </button>
-            <h1 className="text-xl font-bold text-white">Profile</h1>
-          </header>
-          <div className="p-6 text-center text-red-400">{error || 'Profile not found'}</div>
-        </div>
-        <BottomNav />
-      </div>
-    );
-  }
-
-  const fullName =
-    profile.first_name || profile.last_name
-      ? `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim()
-      : profile.username || 'Unknown User';
-
-  const initials =
-    fullName
-      .trim()
-      .split(/\s+/)
-      .slice(0, 3)
-      .map((w) => w.charAt(0).toUpperCase())
-      .join('') || 'U';
-
-  const isOwnProfile = currentUserId === userId;
+  const fullName = `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim() || profile.username || 'Unknown';
+  const initials = fullName.split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() ?? '').join('') || 'U';
+  const portfolio = normalizePortfolio(profile.portfolio_images ?? []);
+  const portfolioUrls = portfolio.map(p => p.url);
+  const isOwnProfile = me === profileId;
 
   return (
-    <div className="min-h-screen bg-[#1a2c36] pb-24">
-      <div className="max-w-2xl mx-auto">
-        <header className="bg-[#2d3f47] border-b border-[#3a4f5a] p-4 sticky top-0 z-10 flex items-center gap-4">
-          <button onClick={() => router.back()} className="text-gray-400 hover:text-gray-300">
-            <svg className="w-6 h-6" fill="currentColor" viewBox="0 0 24 24">
-              <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z" />
+    <div className="min-h-screen pb-24" style={{ background: '#f0f4f8' }}>
+      {lightbox && <Lightbox images={portfolioUrls} index={lightbox.index} onClose={() => setLightbox(null)} />}
+      <div className="max-w-lg mx-auto">
+
+        <header className="sticky top-0 z-10 px-4 py-3 flex items-center gap-3"
+          style={{ background: '#f0f4f8', boxShadow: '0 4px 12px #c8d0dc' }}>
+          <button onClick={() => router.back()} className="w-9 h-9 rounded-2xl flex items-center justify-center" style={neuRaised}>
+            <svg className="w-5 h-5 text-[#64748b]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
             </svg>
           </button>
-          <h1 className="text-xl font-bold text-white">Profile</h1>
+          <p className="font-bold text-[#1a1a2e] text-base flex-1 truncate">{fullName}</p>
+          {isOwnProfile && (
+            <button onClick={() => router.push('/edit-profile')} className="w-9 h-9 rounded-2xl flex items-center justify-center" style={neuRaised}>
+              <svg className="w-4 h-4 text-[#64748b]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z" />
+              </svg>
+            </button>
+          )}
         </header>
 
-        <div className="bg-[#2d3f47] border-b border-[#3a4f5a] p-6">
-          <div className="flex flex-col items-center gap-4">
-            {profile.avatar_url ? (
-              <img src={profile.avatar_url} alt={fullName} className="w-20 h-20 rounded-full object-cover" />
-            ) : (
-              <div className="w-20 h-20 rounded-full bg-gradient-to-br from-[#5fa4c3] to-[#4a7a8d] flex items-center justify-center text-white font-bold text-lg">
-                {initials}
-              </div>
-            )}
-
-            <div className="text-center space-y-1">
-              <div className="flex items-center justify-center gap-2 flex-wrap">
-                <h2 className="text-2xl font-bold text-white">{fullName}</h2>
-                {profile.is_verified && <VerifiedBadge />}
-              </div>
-              {profile.username && <p className="text-gray-400">@{profile.username}</p>}
-              {profile.role && <p className="text-xs text-[#5fa4c3] capitalize font-medium">{profile.role}</p>}
-              {profile.bio ? (
-                <p className="text-gray-300 text-sm leading-relaxed mt-1">{profile.bio}</p>
-              ) : (
-                <p className="text-xs text-gray-500 italic mt-1">No bio yet</p>
+        {/* Avatar + info */}
+        <div className="px-5 pt-6 pb-4 flex flex-col items-center gap-3">
+          <div className="rounded-3xl overflow-hidden flex items-center justify-center font-bold text-white"
+            style={{ width: 88, height: 88, background: profile.avatar_url ? undefined : '#2563eb', fontSize: 28, boxShadow: '6px 6px 14px #c8d0dc, -6px -6px 14px #ffffff' }}>
+            {profile.avatar_url
+              ? <img src={profile.avatar_url} alt={fullName} className="w-full h-full object-cover" />
+              : initials}
+          </div>
+          <div className="text-center">
+            <div className="flex items-center justify-center gap-2">
+              <h2 className="font-bold text-[#1a1a2e] text-xl">{fullName}</h2>
+              {profile.is_verified && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold text-white" style={{ background: '#84cc16' }}>✓ Verified</span>
               )}
             </div>
-
-            <div className="flex gap-8 w-full justify-center pt-4 border-t border-[#3a4f5a]">
-              <div className="text-center">
-                <p className="text-2xl font-bold text-[#5fa4c3]">{userPosts.length}</p>
-                <p className="text-xs text-gray-400">Posts</p>
-              </div>
-            </div>
-
-            {isOwnProfile ? (
-              <button
-                onClick={() => router.push('/edit-profile')}
-                className="w-full px-4 py-2 bg-[#5fa4c3] text-white rounded-full font-medium hover:bg-[#4a8fb5] transition-colors text-center"
-              >
-                Edit Profile
-              </button>
-            ) : (
-              <button
-                onClick={handleMessage}
-                className="w-full px-4 py-2 bg-[#5fa4c3] text-white rounded-full font-medium hover:bg-[#4a8fb5] transition-colors text-center flex items-center justify-center gap-2"
-              >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                </svg>
-                Message
-              </button>
-            )}
+            {profile.username && <p className="text-sm text-[#94a3b8]">@{profile.username}</p>}
+            {profile.bio && <p className="text-sm text-[#64748b] mt-1 leading-relaxed">{profile.bio}</p>}
           </div>
+
+          {(profile.skills_to_teach?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap gap-2 justify-center">
+              {profile.skills_to_teach!.map(s => (
+                <span key={s} className="px-3 py-1 rounded-full text-xs font-semibold text-white" style={{ background: '#2563eb', boxShadow: '2px 2px 6px rgba(37,99,235,0.3)' }}>{s}</span>
+              ))}
+            </div>
+          )}
+
+          <div className="flex gap-6 mt-1">
+            <div className="text-center">
+              <p className="font-bold text-[#1a1a2e] text-lg">{posts.length}</p>
+              <p className="text-[11px] text-[#94a3b8]">Posts</p>
+            </div>
+            <div className="text-center">
+              <p className="font-bold text-[#1a1a2e] text-lg">{portfolio.length}</p>
+              <p className="text-[11px] text-[#94a3b8]">Portfolio</p>
+            </div>
+          </div>
+
+          {!isOwnProfile && (
+            <button onClick={() => router.push(`/message?user=${profileId}`)}
+              className="w-full py-3 rounded-2xl font-bold text-sm text-white flex items-center justify-center gap-2"
+              style={{ background: '#2563eb', boxShadow: '3px 3px 10px rgba(37,99,235,0.35)' }}>
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+              </svg>
+              Message
+            </button>
+          )}
         </div>
 
-        {profile.skills_to_teach && profile.skills_to_teach.length > 0 && (
-          <div className="p-6 border-b border-[#3a4f5a]">
-            <h3 className="text-lg font-bold text-white mb-4">Skills</h3>
-            <div className="bg-[#2d3f47] rounded-lg p-3 border border-[#3a4f5a]">
-              <div className="flex flex-wrap gap-2">
-                {profile.skills_to_teach.map((skill) => (
-                  <SkillTag key={skill} label={skill} />
+        {/* Tabs */}
+        <div className="px-5 pb-3 flex gap-3">
+          {(['portfolio', 'posts'] as const).map(tab => (
+            <button key={tab} onClick={() => setActiveTab(tab)}
+              className="flex-1 py-2.5 rounded-2xl text-sm font-semibold capitalize transition-all"
+              style={activeTab === tab
+                ? { background: '#2563eb', color: '#fff', boxShadow: '3px 3px 8px rgba(37,99,235,0.35)' }
+                : { ...neuRaised, color: '#64748b' }}>
+              {tab}
+            </button>
+          ))}
+        </div>
+
+        {activeTab === 'portfolio' && (
+          <div className="px-5">
+            {portfolio.length === 0 ? (
+              <div className="rounded-3xl p-8 flex flex-col items-center gap-2 text-center" style={neuRaised}>
+                <p className="font-semibold text-[#1a1a2e]">No portfolio yet</p>
+                <p className="text-sm text-[#64748b]">This user hasn't added any portfolio images</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                {portfolio.map((item, i) => (
+                  <button key={i} onClick={() => setLightbox({ index: i })}
+                    className="rounded-2xl overflow-hidden text-left" style={{ boxShadow: '3px 3px 8px #c8d0dc, -3px -3px 8px #ffffff' }}>
+                    <div className="aspect-square">
+                      <img src={item.url} alt={item.label} className="w-full h-full object-cover" />
+                    </div>
+                    {item.label ? (
+                      <div className="px-2 py-1" style={{ background: '#f0f4f8' }}>
+                        <p className="text-[10px] font-semibold text-[#1a1a2e] truncate">{item.label}</p>
+                      </div>
+                    ) : null}
+                  </button>
                 ))}
               </div>
-            </div>
+            )}
           </div>
         )}
 
-        <div className="p-4 space-y-4">
-          <h3 className="text-lg font-bold text-white">Posts</h3>
-          {userPosts.length > 0 ? (
-            userPosts.map((post) => <PostCard key={post.id} post={post} onDeletePost={() => {}} />)
-          ) : (
-            <div className="bg-[#2d3f47] rounded-lg p-8 text-center border border-[#3a4f5a]">
-              <p className="text-gray-400 text-sm">No posts yet</p>
-            </div>
-          )}
-        </div>
+        {activeTab === 'posts' && (
+          <div className="px-5">
+            {posts.length === 0 ? (
+              <div className="rounded-3xl p-8 text-center" style={neuRaised}>
+                <p className="font-semibold text-[#1a1a2e]">No posts yet</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4">
+                {posts.map(p => (
+                  <PostCard key={p.id} post={p} flipped={flippedId === p.id} onFlip={setFlippedId} />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
-
       <BottomNav />
     </div>
   );

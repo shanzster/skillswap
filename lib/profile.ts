@@ -18,6 +18,7 @@ export interface Profile {
   posts_count: number
   rating: number
   skills_to_teach: string[]
+  portfolio_images: { url: string; label: string }[]
 }
 
 export interface FetchProfileResult {
@@ -33,6 +34,7 @@ export interface UpdateProfileInput {
   skills_to_teach?: string[]
   skills_to_teach_raw?: string
   avatar_url?: string | null
+  portfolio_images?: { url: string; label: string }[]
 }
 
 export interface ProfileUpdateResult {
@@ -108,6 +110,7 @@ export async function updateProfile(
     role,
     updated_at: new Date().toISOString(),
     ...(input.avatar_url !== undefined && { avatar_url: input.avatar_url }),
+    ...(input.portfolio_images !== undefined && { portfolio_images: input.portfolio_images }),
   }
 
   // 5. Upsert — inserts on first save, updates on subsequent saves
@@ -169,7 +172,8 @@ export async function fetchProfile(): Promise<FetchProfileResult> {
        is_verified,
        posts_count,
        rating,
-       skills_to_teach`
+       skills_to_teach,
+       portfolio_images`
     )
     .eq('id', session.user.id)
     .maybeSingle()
@@ -187,6 +191,7 @@ export async function fetchProfile(): Promise<FetchProfileResult> {
   const profile: Profile = {
     ...data,
     email: session.user.email ?? '',
+    portfolio_images: data.portfolio_images ?? [],
   }
 
   return { profile, error: null }
